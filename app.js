@@ -8,6 +8,7 @@ class GeminiTranscriber {
         // DOM Elements
         this.apiKeyInput = document.getElementById('apiKeyInput');
         this.toggleApiKeyBtn = document.getElementById('toggleApiKey');
+        this.saveApiKeyBtn = document.getElementById('saveApiKey');
         this.apiKeyFile = document.getElementById('apiKeyFile');
         this.apiKeyStatus = document.getElementById('apiKeyStatus');
         this.dropzone = document.getElementById('dropzone');
@@ -30,8 +31,9 @@ class GeminiTranscriber {
 
     init() {
         // API Key events
-        this.apiKeyInput.addEventListener('input', () => this.onApiKeyChange());
+        this.apiKeyInput.addEventListener('input', () => this.onApiKeyInput());
         this.toggleApiKeyBtn.addEventListener('click', () => this.toggleApiKeyVisibility());
+        this.saveApiKeyBtn.addEventListener('click', () => this.saveApiKey());
         this.apiKeyFile.addEventListener('change', (e) => this.loadApiKeyFile(e));
 
         // File upload events
@@ -55,13 +57,25 @@ class GeminiTranscriber {
 
     // ===== API Key Methods =====
 
-    onApiKeyChange() {
+    onApiKeyInput() {
+        this.apiKey = this.apiKeyInput.value.trim();
+        // 入力中は保存しない（保存ボタンで保存）
+        this.updateTranscribeButton();
+    }
+
+    saveApiKey() {
         this.apiKey = this.apiKeyInput.value.trim();
         if (this.apiKey) {
             localStorage.setItem('gemini_api_key', this.apiKey);
-            this.updateApiKeyStatus(true);
+            this.updateApiKeyStatus(true, '✓ 保存しました！');
+            this.saveApiKeyBtn.classList.add('saved');
+            this.saveApiKeyBtn.textContent = '✓ 保存済';
+            setTimeout(() => {
+                this.saveApiKeyBtn.classList.remove('saved');
+                this.saveApiKeyBtn.innerHTML = '💾 保存';
+            }, 2000);
         } else {
-            this.updateApiKeyStatus(false);
+            this.updateApiKeyStatus(false, 'APIキーを入力してください');
         }
         this.updateTranscribeButton();
     }
