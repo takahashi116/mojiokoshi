@@ -1,6 +1,6 @@
 /**
- * Gemini Transcriber - 音声文字起こしアプリ
- * Gemini APIを使用してブラウザから直接文字起こし
+ * Gemini Transcriber - 音声文字起こしアプリ (File API版)
+ * Gemini File APIを使用して大容量ファイルにも対応
  */
 
 class GeminiTranscriber {
@@ -30,6 +30,8 @@ class GeminiTranscriber {
     }
 
     init() {
+        console.log('Initializing GeminiTranscriber...');
+        
         // API Key events
         this.apiKeyInput.addEventListener('input', () => this.onApiKeyInput());
         this.toggleApiKeyBtn.addEventListener('click', () => this.toggleApiKeyVisibility());
@@ -37,7 +39,11 @@ class GeminiTranscriber {
         this.apiKeyFile.addEventListener('change', (e) => this.loadApiKeyFile(e));
 
         // File upload events
-        this.dropzone.addEventListener('click', () => this.audioFileInput.click());
+        this.dropzone.addEventListener('click', (e) => {
+            // label内のクリックを除外
+            if (e.target.closest('.file-select-btn')) return;
+            this.audioFileInput.click();
+        });
         this.dropzone.addEventListener('dragover', (e) => this.onDragOver(e));
         this.dropzone.addEventListener('dragleave', () => this.onDragLeave());
         this.dropzone.addEventListener('drop', (e) => this.onDrop(e));
@@ -47,11 +53,16 @@ class GeminiTranscriber {
         this.transcribeBtn.addEventListener('click', () => this.startTranscription());
 
         // Load saved API key
-        const savedKey = localStorage.getItem('gemini_api_key');
-        if (savedKey) {
-            this.apiKeyInput.value = savedKey;
-            this.apiKey = savedKey;
-            this.updateApiKeyStatus(true);
+        try {
+            const savedKey = localStorage.getItem('gemini_api_key');
+            if (savedKey) {
+                this.apiKeyInput.value = savedKey;
+                this.apiKey = savedKey;
+                this.updateApiKeyStatus(true);
+                console.log('API key loaded from localStorage');
+            }
+        } catch (e) {
+            console.error('localStorage error:', e);
         }
     }
 
@@ -59,21 +70,26 @@ class GeminiTranscriber {
 
     onApiKeyInput() {
         this.apiKey = this.apiKeyInput.value.trim();
-        // 入力中は保存しない（保存ボタンで保存）
         this.updateTranscribeButton();
     }
 
     saveApiKey() {
         this.apiKey = this.apiKeyInput.value.trim();
         if (this.apiKey) {
-            localStorage.setItem('gemini_api_key', this.apiKey);
-            this.updateApiKeyStatus(true, '✓ 保存しました！');
-            this.saveApiKeyBtn.classList.add('saved');
-            this.saveApiKeyBtn.textContent = '✓ 保存済';
-            setTimeout(() => {
-                this.saveApiKeyBtn.classList.remove('saved');
-                this.saveApiKeyBtn.innerHTML = '💾 保存';
-            }, 2000);
+            try {
+                localStorage.setItem('gemini_api_key', this.apiKey);
+                this.updateApiKeyStatus(true, '✓ 保存しました！');
+                this.saveApiKeyBtn.classList.add('saved');
+                this.saveApiKeyBtn.textContent = '✓ 保存済';
+                setTimeout(() => {
+                    this.saveApiKeyBtn.classList.remove('saved');
+                    this.saveApiKeyBtn.innerHTML = '💾 保存';
+                }, 2000);
+                console.log('API key saved');
+            } catch (e) {
+                console.error('localStorage save error:', e);
+                this.updateApiKeyStatus(false, '保存に失敗しました');
+            }
         } else {
             this.updateApiKeyStatus(false, 'APIキーを入力してください');
         }
@@ -101,6 +117,7 @@ class GeminiTranscriber {
             localStorage.setItem('gemini_api_key', this.apiKey);
             this.updateApiKeyStatus(true, 'ファイルから読み込み完了');
             this.updateTranscribeButton();
+            console.log('API key loaded from file');
         } catch (err) {
             console.error('APIキーファイル読み込みエラー:', err);
             this.updateApiKeyStatus(false, '読み込み失敗');
@@ -140,9 +157,10 @@ class GeminiTranscriber {
     }
 
     onFileSelect(e) {
+        console.log('File selected:', e.target.files);
         const files = Array.from(e.target.files);
         this.addFiles(files);
-        e.target.value = ''; // Reset input
+        e.target.value = '';
     }
 
     addFiles(files) {
@@ -152,6 +170,7 @@ class GeminiTranscriber {
             /\.(mp3|wav|m4a|webm|ogg|mp4|flac)$/i.test(file.name)
         );
 
+        console.log('Audio files filtered:', audioFiles.length);
         this.files.push(...audioFiles);
         this.renderFileList();
         this.updateTranscribeButton();
@@ -174,7 +193,7 @@ class GeminiTranscriber {
                 <div class="file-item-info">
                     <span class="file-item-icon">🎵</span>
                     <div>
-                        <div class="file-item-name">${file.name}</div>
+                        <div class="file-item-name">${this.escapeHtml(file.name)}</div>
                         <div class="file-item-size">${this.formatFileSize(file.size)}</div>
                     </div>
                 </div>
@@ -191,6 +210,12 @@ class GeminiTranscriber {
 
     updateTranscribeButton() {
         this.transcribeBtn.disabled = !this.apiKey || this.files.length === 0 || this.isProcessing;
+        console.log('Button state:', {
+            apiKey: !!this.apiKey,
+            filesCount: this.files.length,
+            isProcessing: this.isProcessing,
+            disabled: this.transcribeBtn.disabled
+        });
     }
 
     // ===== Transcription Methods =====
@@ -231,54 +256,19 @@ class GeminiTranscriber {
         this.resultsList.innerHTML += `
             <div class="result-item" id="${resultId}">
                 <div class="result-header">
-                    <span class="result-filename">📄 ${file.name}</span>
-                    <span class="result-status">処理中...</span>
+                    <span class="result-filename">📄 ${this.escapeHtml(file.name)}</span>
+                    <span class="result-status">アップロード中...</span>
                 </div>
-                <div class="result-text">文字起こし中...</div>
+                <div class="result-text">ファイルをアップロードしています...</div>
             </div>
         `;
 
         try {
-            // ファイルをBase64に変換
-            const base64Data = await this.fileToBase64(file);
-            const mimeType = file.type || 'audio/mpeg';
-
-            // Gemini APIにリクエスト
-            const response = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp:generateContent?key=${this.apiKey}`,
-                {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        contents: [{
-                            parts: [
-                                {
-                                    text: "以下の音声を日本語で文字起こししてください。話者ラベルやタイムスタンプは不要で、読みやすい段落で出力してください。最後まで諦めずに生成してください。"
-                                },
-                                {
-                                    inline_data: {
-                                        mime_type: mimeType,
-                                        data: base64Data
-                                    }
-                                }
-                            ]
-                        }]
-                    })
-                }
-            );
-
-            if (!response.ok) {
-                const errorData = await response.json();
-                throw new Error(errorData.error?.message || `API Error: ${response.status}`);
-            }
-
-            const data = await response.json();
-            const transcription = data.candidates?.[0]?.content?.parts?.[0]?.text || '文字起こし結果がありません';
-
-            // 結果を更新
-            this.updateResult(resultId, file.name, transcription, true);
+            // ステップ1: File APIでファイルをアップロード
+            const uploadedFile = await this.uploadFileToGemini(file, resultId);
+            
+            // ステップ2: アップロードしたファイルを使って文字起こし
+            await this.transcribeWithFileApi(file, uploadedFile, resultId);
 
         } catch (error) {
             console.error(`Error transcribing ${file.name}:`, error);
@@ -286,16 +276,149 @@ class GeminiTranscriber {
         }
     }
 
-    async fileToBase64(file) {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                const base64 = reader.result.split(',')[1];
-                resolve(base64);
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
+    async uploadFileToGemini(file, resultId) {
+        // ステータス更新
+        const statusElement = document.querySelector(`#${resultId} .result-status`);
+        if (statusElement) {
+            statusElement.textContent = 'アップロード中...';
+        }
+
+        // FormDataを使用してファイルをアップロード
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const uploadResponse = await fetch(
+            `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${this.apiKey}`,
+            {
+                method: 'POST',
+                body: formData
+            }
+        );
+
+        if (!uploadResponse.ok) {
+            const errorData = await uploadResponse.json();
+            throw new Error(errorData.error?.message || `Upload failed: ${uploadResponse.status}`);
+        }
+
+        const uploadData = await uploadResponse.json();
+        console.log('Uploaded file:', uploadData);
+
+        // ファイルの処理完了を待つ
+        const fileUri = uploadData.file.uri;
+        const fileName = uploadData.file.name;
+        
+        if (statusElement) {
+            statusElement.textContent = 'ファイル処理中...';
+        }
+
+        await this.waitForFileProcessing(fileName);
+
+        return { uri: fileUri, name: fileName };
+    }
+
+    async waitForFileProcessing(fileName) {
+        // ファイルがGemini側で処理されるまで待機
+        let attempts = 0;
+        const maxAttempts = 60; // 最大60回試行（約60秒）
+
+        while (attempts < maxAttempts) {
+            const response = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${this.apiKey}`,
+                { method: 'GET' }
+            );
+
+            if (response.ok) {
+                const fileData = await response.json();
+                console.log('File state:', fileData.state);
+                if (fileData.state === 'ACTIVE') {
+                    return; // 処理完了
+                }
+                if (fileData.state === 'FAILED') {
+                    throw new Error('File processing failed');
+                }
+            }
+
+            // 1秒待機
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            attempts++;
+        }
+
+        throw new Error('File processing timeout');
+    }
+
+    async transcribeWithFileApi(file, uploadedFile, resultId) {
+        // ステータス更新
+        const statusElement = document.querySelector(`#${resultId} .result-status`);
+        const textElement = document.querySelector(`#${resultId} .result-text`);
+        
+        if (statusElement) {
+            statusElement.textContent = '文字起こし中...';
+        }
+        if (textElement) {
+            textElement.textContent = 'AI処理中...';
+        }
+
+        // Gemini APIにリクエスト（File URIを使用）
+        const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${this.apiKey}`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [
+                            {
+                                text: "あなたは音声文字起こしの専門家です。以下の音声/動画を日本語で文字起こししてください。
+
+## 重要なルール
+- 話者分離を行い、各発言に話者ラベルを付けてください
+- 話者は ${n} 人です。使用する話者ラベル: ${labels}
+- 文字起こし以外の説明やコメントは一切不要です
+- タイムスタンプは不要です
+- 音声の最初から最後まで全て文字起こししてください
+
+## 出力形式
+必ず以下のJSON形式のみで出力してください。マークダウンのコードブロックは使わないでください。
+
+{"segments":[{"speaker":"話者1","text":"発言内容"},{"speaker":"話者2","text":"発言内容"}]}`;
+  }
+"
+                            },
+                            {
+                                file_data: {
+                                    mime_type: file.type || 'audio/mpeg',
+                                    file_uri: uploadedFile.uri
+                                }
+                            }
+                        ]
+                    }]
+                })
+            }
+        );
+
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.error?.message || `API Error: ${response.status}`);
+        }
+
+        const data = await response.json();
+        const transcription = data.candidates?.[0]?.content?.parts?.[0]?.text || '文字起こし結果がありません';
+
+        // 結果を更新
+        this.updateResult(resultId, file.name, transcription, true);
+
+        // アップロードしたファイルを削除（オプション）
+        try {
+            await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/${uploadedFile.name}?key=${this.apiKey}`,
+                { method: 'DELETE' }
+            );
+            console.log('File deleted:', uploadedFile.name);
+        } catch (e) {
+            console.log('File cleanup failed:', e);
+        }
     }
 
     updateResult(resultId, filename, content, success) {
@@ -303,22 +426,23 @@ class GeminiTranscriber {
         if (!resultElement) return;
 
         const textFilename = filename.replace(/\.[^.]+$/, '.txt');
+        const safeId = resultId.replace(/[^a-zA-Z0-9-]/g, '_');
 
         if (success) {
             resultElement.innerHTML = `
                 <div class="result-header">
-                    <span class="result-filename">📄 ${filename}</span>
+                    <span class="result-filename">📄 ${this.escapeHtml(filename)}</span>
                     <div class="result-actions">
-                        <button class="result-btn" onclick="transcriber.copyToClipboard('${resultId}')">📋 コピー</button>
-                        <button class="result-btn" onclick="transcriber.downloadResult('${textFilename}', '${resultId}')">💾 保存</button>
+                        <button class="result-btn" onclick="transcriber.copyToClipboard('${safeId}')">📋 コピー</button>
+                        <button class="result-btn" onclick="transcriber.downloadResult('${this.escapeHtml(textFilename)}', '${safeId}')">💾 保存</button>
                     </div>
                 </div>
-                <div class="result-text" id="${resultId}-text">${this.escapeHtml(content)}</div>
+                <div class="result-text" id="${safeId}-text">${this.escapeHtml(content)}</div>
             `;
         } else {
             resultElement.innerHTML = `
                 <div class="result-header">
-                    <span class="result-filename">📄 ${filename}</span>
+                    <span class="result-filename">📄 ${this.escapeHtml(filename)}</span>
                 </div>
                 <div class="result-error">❌ エラー: ${this.escapeHtml(content)}</div>
             `;
